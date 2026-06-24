@@ -72,7 +72,9 @@ type ExtractedSection = {
   title_en: string
   summary: string
   block_start: string
-  entities: ExtractedEntity[]
+  core_entities: ExtractedEntity[]
+  related_entities: ExtractedEntity[]
+  themes: ExtractedEntity[]
 }
 
 // ── OpenAI extraction ─────────────────────────────────────────────────────────
@@ -111,13 +113,13 @@ function splitIntoChunks(blocks: Block[]): Block[][] {
   )
 }
 
-async function callOpenAI(prompt: string, openai: OpenAI): Promise<string> {
+async function callOpenAI(prompt: string, openai: OpenAI, maxTokens = 4096): Promise<string> {
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
       const completion = await openai.chat.completions.create({
         model: 'gpt-4.1',
         messages: [{ role: 'user', content: prompt }],
-        max_tokens: 4096,
+        max_tokens: maxTokens,
         response_format: { type: 'json_object' },
       })
       return completion.choices[0].message.content ?? ''
@@ -135,12 +137,30 @@ async function callOpenAI(prompt: string, openai: OpenAI): Promise<string> {
   return ''
 }
 
-const ENTITY_SCHEMA = `Each entity must be ATOMIC — a single searchable noun, not a compound phrase:
-✓ "Israel", "Russia", "Nuclear Energy", "Water Crisis", "SMR"
-✗ "Russia and Energy", "Iran's water problem", "Trump vs China"
+const ENTITY_SCHEMA = `For each section return three lists:
 
-Entity types: country | person | company | technology | concept | organization | other
-Tag 3–10 entities per section. Over-tagging is better than under-tagging.`
+core_entities (3–8): The main subjects this section is substantively about.
+  ✓ Iran, Russia, Kalshi, Donald Trump, NATO, Wizz Air, Nuclear Energy
+  ✗ anything mentioned once as a passing example or comparison
+  If a section has more than 8 core_entities it is probably too broad — consider whether it should be split.
+
+related_entities (0–10): Countries, people, or organizations that appeared in a supporting role.
+  ✓ Crimea, Tehran, Brussels, Zelensky, Fukushima, Ben Gurion Airport
+  ✗ generic nouns, abstract words, anything not a proper noun or named concept
+
+themes (1–5): Searchable concept-level tags. These must be SHORT (1–3 words), concrete, and literally searchable.
+  A valid theme is something a normal user might type into a search box to find a podcast.
+  ✓ Water Crisis, Nuclear Energy, Small Modular Reactors, Prediction Markets, Gambling Addiction, Market Deregulation
+  ✗ Global Power Struggles, Strategic Divergence, Energy Innovation, Financial Risk, Public Transparency,
+    Young Adult Demographics — these are editorial summaries, not search terms
+  Rules: 1–3 words max. Common phrases only. No academic or analytical-sounding phrases.
+
+NEVER tag these (or anything like them):
+Market, Sports, Basement, Dopamine, Family, Person, Government, Society, Materials Science,
+Nanotechnology, History, Culture, Economy, Policy, or any word a user would never search
+to find a specific podcast episode.
+
+Entity types: country | person | company | technology | concept | organization | other`
 
 const SECTION_OUTPUT_SCHEMA = `Return a JSON object:
 {
@@ -150,9 +170,17 @@ const SECTION_OUTPUT_SCHEMA = `Return a JSON object:
       "title_en": "Iran Water Crisis",
       "summary": "2-3 sentence Hebrew summary of what was discussed in this section",
       "block_start": "0:00",
-      "entities": [
+      "core_entities": [
         { "name_he": "איראן", "name_en": "Iran", "aliases": ["Iran", "פרס"], "type": "country" },
-        { "name_he": "טהרן", "name_en": "Tehran", "aliases": ["Tehran"], "type": "other" }
+        { "name_he": "משמרות המהפכה", "name_en": "Revolutionary Guards", "aliases": [], "type": "organization" }
+      ],
+      "related_entities": [
+        { "name_he": "טהרן", "name_en": "Tehran", "aliases": [], "type": "other" },
+        { "name_he": "ישראל", "name_en": "Israel", "aliases": [], "type": "country" }
+      ],
+      "themes": [
+        { "name_he": "משבר מים", "name_en": "Water Crisis", "aliases": [], "type": "concept" },
+        { "name_he": "קריסת משטר", "name_en": "Regime Collapse", "aliases": [], "type": "concept" }
       ]
     }
   ]
@@ -226,14 +254,21 @@ ${parts}
 
 Tasks:
 1. Collect all sections in chronological order by block_start
-2. If two sections from adjacent parts clearly cover the same discussion (same topic, nearly same timestamp), merge them — keep the earlier block_start, combine their entities
-3. Normalize entity names across all sections to canonical forms (e.g. both "Iran" and "איראן" → name_he: "איראן", name_en: "Iran")
+2. MERGE only when sections are clearly the same discussion — same topic, continuous conversation.
+   Do NOT merge sections just because they are adjacent in time or thematically related.
+   Do NOT merge sections that cover different user-searchable topics. For example:
+   - "Prediction Markets" and "Gambling Addiction" are different topics — keep separate
+   - "Ukraine War" and "EU Future" may be the same geopolitical discussion — merge
+   - "Nuclear Energy" and "Aviation" are completely different — never merge
+3. Aim for 4–8 total sections. Split if a merged section would have more than 8 core_entities.
+4. Normalize entity names to canonical forms (e.g. both "Iran" and "איראן" → name_he: "איראן", name_en: "Iran")
+5. After merging, re-evaluate core_entities and related_entities — demote to related anything that is not a main subject of the combined section
 
 ${CANONICAL_NAMES}
 
 ${SECTION_OUTPUT_SCHEMA}`
 
-  const raw = await callOpenAI(prompt, openai)
+  const raw = await callOpenAI(prompt, openai, 16000)
   try {
     return (JSON.parse(raw).sections ?? []) as ExtractedSection[]
   } catch {
@@ -268,6 +303,51 @@ async function extractTopics(blocks: Block[], title: string, openai: OpenAI): Pr
 }
 
 // ── database upsert ───────────────────────────────────────────────────────────
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function upsertEntityLink(supabase: any, sectionId: number, entity: ExtractedEntity, relevance: 'core' | 'related'): Promise<boolean> {
+  const slug = generateSlug(entity.name_en, entity.name_he)
+  const allAliases = Array.from(
+    new Set([entity.name_he, entity.name_en, ...entity.aliases].filter(Boolean))
+  )
+
+  let topicId: number | null = null
+
+  const { data: topic, error: topicError } = await supabase
+    .from('topics')
+    .upsert(
+      { name: entity.name_he, name_he: entity.name_he, name_en: entity.name_en, slug, aliases: allAliases, type: entity.type },
+      { onConflict: 'slug' }
+    )
+    .select()
+    .single()
+
+  if (topicError) {
+    const { data: existing } = await supabase
+      .from('topics').select('id, aliases').eq('name_he', entity.name_he).single()
+    if (!existing) {
+      console.warn(`  ⚠ Skipping entity "${entity.name_he}": ${topicError.message}`)
+      return false
+    }
+    const mergedAliases = Array.from(new Set([...(existing.aliases ?? []), ...allAliases]))
+    await supabase.from('topics').update({ aliases: mergedAliases, type: entity.type }).eq('id', existing.id)
+    topicId = existing.id
+  } else {
+    topicId = topic.id
+  }
+
+  if (!topicId) return false
+
+  const { error: stError } = await supabase
+    .from('section_topics')
+    .upsert({ section_id: sectionId, topic_id: topicId, relevance }, { onConflict: 'section_id,topic_id' })
+
+  if (stError) {
+    console.warn(`  ⚠ section_topics link failed: ${stError.message}`)
+    return false
+  }
+  return true
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function importEpisode(episodeFile: EpisodeFile, supabase: any, openai: OpenAI, skipExisting = false) {
@@ -336,58 +416,12 @@ async function importEpisode(episodeFile: EpisodeFile, supabase: any, openai: Op
       continue
     }
 
-    for (const entity of sec.entities) {
-      const slug = generateSlug(entity.name_en, entity.name_he)
-      const allAliases = Array.from(
-        new Set([entity.name_he, entity.name_en, ...entity.aliases].filter(Boolean))
-      )
-
-      let topicId: number | null = null
-
-      const { data: topic, error: topicError } = await supabase
-        .from('topics')
-        .upsert(
-          {
-            name: entity.name_he,
-            name_he: entity.name_he,
-            name_en: entity.name_en,
-            slug,
-            aliases: allAliases,
-            type: entity.type,
-          },
-          { onConflict: 'slug' }
-        )
-        .select()
-        .single()
-
-      if (topicError) {
-        // Slug collision: find by name_he
-        const { data: existing } = await supabase
-          .from('topics')
-          .select('id, aliases')
-          .eq('name_he', entity.name_he)
-          .single()
-        if (!existing) {
-          console.warn(`  ⚠ Skipping entity "${entity.name_he}": ${topicError.message}`)
-          continue
-        }
-        const mergedAliases = Array.from(new Set([...(existing.aliases ?? []), ...allAliases]))
-        await supabase.from('topics').update({ aliases: mergedAliases, type: entity.type }).eq('id', existing.id)
-        topicId = existing.id
-      } else {
-        topicId = topic.id
-      }
-
-      if (topicId) {
-        const { error: stError } = await supabase
-          .from('section_topics')
-          .upsert({ section_id: section.id, topic_id: topicId }, { onConflict: 'section_id,topic_id' })
-        if (stError) {
-          console.warn(`  ⚠ section_topics link failed: ${stError.message}`)
-        } else {
-          totalLinks++
-        }
-      }
+    // Process related first so core/themes can override if the same entity appears in both
+    for (const entity of (sec.related_entities ?? [])) {
+      if (await upsertEntityLink(supabase, section.id, entity, 'related')) totalLinks++
+    }
+    for (const entity of [...(sec.core_entities ?? []), ...(sec.themes ?? [])]) {
+      if (await upsertEntityLink(supabase, section.id, entity, 'core')) totalLinks++
     }
   }
 
