@@ -34,20 +34,20 @@ export type Topic = {
   name_en: string | null
   slug: string
   aliases: string[]
-  category: string | null
+  type: string | null
 }
 
-export type Mention = {
+export type Section = {
   id: number
   episode_id: number
-  topic_id: number
+  title_he: string
+  title_en: string
+  summary: string | null
   block_start: string
   block_start_seconds: number
-  role: string
-  summary: string | null
-  context_snippet: string | null
+  created_at: string
 }
 
-export type MentionWithEpisode = Mention & {
+export type SectionWithEpisode = Section & {
   episode: Episode
 }

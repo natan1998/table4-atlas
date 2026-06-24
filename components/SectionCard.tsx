@@ -1,27 +1,22 @@
-import type { MentionWithEpisode } from '@/lib/supabase'
+import type { SectionWithEpisode } from '@/lib/supabase'
 import { secondsToTimestamp, formatDate, youtubeTimestampUrl } from '@/lib/utils'
 
 type Props = {
-  mention: MentionWithEpisode
+  section: SectionWithEpisode
 }
 
-export default function EpisodeCard({ mention }: Props) {
-  const { episode, block_start_seconds, role, summary } = mention
+export default function SectionCard({ section }: Props) {
+  const { episode, title_he, title_en, summary, block_start_seconds } = section
   const timestamp = secondsToTimestamp(block_start_seconds)
   const ytUrl = youtubeTimestampUrl(episode.youtube_url, block_start_seconds)
   const episodeLabel = episode.number ? `פרק ${episode.number} — ${episode.title}` : episode.title
-  const isPrimary = role === 'primary'
 
   return (
-    <div className={`rounded-2xl border bg-white p-5 space-y-3 transition-colors ${
-      isPrimary ? 'border-stone-300 hover:border-stone-400' : 'border-stone-200 hover:border-stone-300'
-    }`}>
+    <div className="rounded-2xl border border-stone-200 bg-white p-5 space-y-3 hover:border-stone-300 transition-colors">
       <div className="flex items-start justify-between gap-4">
-        <div className="space-y-0.5">
-          <p className="font-semibold text-stone-800 text-base" dir="rtl">
-            {episodeLabel}
-          </p>
-          <p className="text-sm text-stone-400">{formatDate(episode.date)}</p>
+        <div className="space-y-0.5 min-w-0">
+          <p className="text-sm text-stone-400 truncate" dir="rtl">{episodeLabel}</p>
+          <p className="text-xs text-stone-300">{formatDate(episode.date)}</p>
         </div>
         <a
           href={ytUrl}
@@ -37,12 +32,13 @@ export default function EpisodeCard({ mention }: Props) {
         </a>
       </div>
 
-      {isPrimary && summary ? (
-        <p className="text-stone-700 text-sm leading-relaxed" dir="rtl">
-          {summary}
-        </p>
-      ) : (
-        <p className="text-stone-400 text-xs" dir="rtl">אזכור קצר</p>
+      <div className="space-y-1">
+        <p className="font-semibold text-stone-800 text-base" dir="rtl">{title_he}</p>
+        {title_en && <p className="text-xs text-stone-400">{title_en}</p>}
+      </div>
+
+      {summary && (
+        <p className="text-stone-600 text-sm leading-relaxed" dir="rtl">{summary}</p>
       )}
     </div>
   )

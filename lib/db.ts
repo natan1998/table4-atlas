@@ -1,4 +1,4 @@
-import { getSupabase, type Episode, type Topic, type MentionWithEpisode } from './supabase'
+import { getSupabase, type Episode, type Topic, type SectionWithEpisode } from './supabase'
 
 export async function getTopics(): Promise<Topic[]> {
   const { data, error } = await getSupabase()
@@ -19,14 +19,18 @@ export async function getTopicBySlug(slug: string): Promise<Topic | null> {
   return data
 }
 
-export async function getMentionsByTopic(topicId: number): Promise<MentionWithEpisode[]> {
+export async function getSectionsByTopic(topicId: number): Promise<SectionWithEpisode[]> {
   const { data, error } = await getSupabase()
-    .from('mentions')
-    .select('*, episode:episodes(*)')
+    .from('section_topics')
+    .select('section:sections(*, episode:episodes(*))')
     .eq('topic_id', topicId)
   if (error) throw error
 
-  return ((data ?? []) as MentionWithEpisode[]).sort(
+  const sections = ((data ?? []) as { section: SectionWithEpisode }[])
+    .map((row) => row.section)
+    .filter(Boolean)
+
+  return sections.sort(
     (a, b) => new Date(b.episode.date).getTime() - new Date(a.episode.date).getTime()
   )
 }

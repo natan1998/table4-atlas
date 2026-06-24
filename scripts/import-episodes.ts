@@ -18,7 +18,11 @@ import 'dotenv/config'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+
 function parseStartToSeconds(start: string): number {
+  if (!start || typeof start !== 'string') return 0
   const parts = start.split(':').map(Number)
   if (parts.length === 2) return parts[0] * 60 + parts[1]
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
@@ -56,56 +60,27 @@ type EpisodeFile = {
   blocks: Block[]
 }
 
-type ExtractedTopic = {
+type ExtractedEntity = {
   name_he: string
   name_en: string
   aliases: string[]
-  category: string
-  role: 'primary' | 'secondary'
-  summary: string   // filled for primary; empty for secondary
+  type: string
+}
+
+type ExtractedSection = {
+  title_he: string
+  title_en: string
+  summary: string
   block_start: string
+  entities: ExtractedEntity[]
 }
 
 // ── OpenAI extraction ─────────────────────────────────────────────────────────
 
-async function extractTopics(
-  blocks: Block[],
-  openai: OpenAI
-): Promise<ExtractedTopic[]> {
-  const blockSummary = blocks.map((b) => ({
-    start: b.start,
-    text: cleanText(b.text).slice(0, 600),
-  }))
+// Episodes under this fit in one call; larger ones are split into chunks.
+const CHUNK_MAX_CHARS = 28000
 
-  const prompt = `You are analyzing a Hebrew podcast transcript. Identify the most important topics discussed.
-
-Return a JSON object with this exact structure:
-{
-  "primary": [3–5 topics that are CENTRAL to this episode — topics the hosts spend substantial time discussing],
-  "secondary": [up to 5 topics mentioned briefly but not discussed in depth]
-}
-
-Each primary topic:
-{
-  "name_he": "canonical Hebrew name (e.g. 'איראן', 'טראמפ', 'בינה מלאכותית')",
-  "name_en": "canonical English name (e.g. 'Iran', 'Trump', 'AI')",
-  "aliases": ["every variant form that appears in the transcript — Hebrew, English, abbreviations"],
-  "category": "country | person | company | technology | medical | economic | geopolitical | other",
-  "summary": "2-3 sentence Hebrew summary of what was actually said about this topic in this episode",
-  "block_start": "timestamp (e.g. '14:00') where the main discussion begins"
-}
-
-Each secondary topic (same fields but summary is an empty string ""):
-{
-  "name_he": "...",
-  "name_en": "...",
-  "aliases": [...],
-  "category": "...",
-  "summary": "",
-  "block_start": "timestamp of first mention"
-}
-
-Strict canonical normalization — always use these exact names:
+const CANONICAL_NAMES = `Strict canonical normalization — always use these exact names:
 - ישראל / Israel → name_he: "ישראל", name_en: "Israel"
 - איראן / Iran → name_he: "איראן", name_en: "Iran"
 - ארה"ב / USA / United States → name_he: 'ארה"ב', name_en: "United States"
@@ -120,46 +95,182 @@ Strict canonical normalization — always use these exact names:
 - נתניהו / Netanyahu → name_he: "נתניהו", name_en: "Netanyahu"
 - ביידן / Biden → name_he: "ביידן", name_en: "Biden"
 - פוטין / Putin → name_he: "פוטין", name_en: "Putin"
-- OpenAI → name_he: "OpenAI", name_en: "OpenAI"
+- OpenAI → name_he: "OpenAI", name_en: "OpenAI"`
 
-Primary = the hosts spend >2 minutes OR return to the topic multiple times.
-Secondary = mentioned in passing or briefly referenced.
-Skip anything mentioned only once in a single sentence.
+function buildTranscript(blocks: Block[]): string {
+  return blocks.map((b) => `[${b.start}] ${cleanText(b.text)}`).join('\n\n')
+}
 
-Transcript blocks:
-${JSON.stringify(blockSummary, null, 2)}`
+function splitIntoChunks(blocks: Block[]): Block[][] {
+  const totalChars = blocks.reduce((n, b) => n + cleanText(b.text).length, 0)
+  if (totalChars <= CHUNK_MAX_CHARS) return [blocks]
+  const numChunks = totalChars <= CHUNK_MAX_CHARS * 2 ? 2 : 3
+  const size = Math.ceil(blocks.length / numChunks)
+  return Array.from({ length: numChunks }, (_, i) =>
+    blocks.slice(i * size, (i + 1) * size)
+  )
+}
 
-  const completion = await openai.chat.completions.create({
-    model: 'gpt-4.1-mini',
-    messages: [{ role: 'user', content: prompt }],
-    max_tokens: 4096,
-    response_format: { type: 'json_object' },
-  })
+async function callOpenAI(prompt: string, openai: OpenAI): Promise<string> {
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      const completion = await openai.chat.completions.create({
+        model: 'gpt-4.1',
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 4096,
+        response_format: { type: 'json_object' },
+      })
+      return completion.choices[0].message.content ?? ''
+    } catch (err: unknown) {
+      const status = (err as { status?: number }).status
+      if (status === 429 && attempt < 4) {
+        const wait = attempt * 30000
+        console.log(`  ⏳ Rate limited, retrying in ${wait / 1000}s (attempt ${attempt}/4)...`)
+        await sleep(wait)
+      } else {
+        throw err
+      }
+    }
+  }
+  return ''
+}
 
-  const raw = completion.choices[0].message.content ?? ''
+const ENTITY_SCHEMA = `Each entity must be ATOMIC — a single searchable noun, not a compound phrase:
+✓ "Israel", "Russia", "Nuclear Energy", "Water Crisis", "SMR"
+✗ "Russia and Energy", "Iran's water problem", "Trump vs China"
 
+Entity types: country | person | company | technology | concept | organization | other
+Tag 3–10 entities per section. Over-tagging is better than under-tagging.`
+
+const SECTION_OUTPUT_SCHEMA = `Return a JSON object:
+{
+  "sections": [
+    {
+      "title_he": "משבר המים באיראן",
+      "title_en": "Iran Water Crisis",
+      "summary": "2-3 sentence Hebrew summary of what was discussed in this section",
+      "block_start": "0:00",
+      "entities": [
+        { "name_he": "איראן", "name_en": "Iran", "aliases": ["Iran", "פרס"], "type": "country" },
+        { "name_he": "טהרן", "name_en": "Tehran", "aliases": ["Tehran"], "type": "other" }
+      ]
+    }
+  ]
+}`
+
+// Single-call extraction for episodes that fit in one API call.
+async function extractEpisode(transcript: string, title: string, openai: OpenAI): Promise<ExtractedSection[]> {
+  const prompt = `You are analyzing a Hebrew podcast transcript.
+
+Episode title: "${title}"
+The title directly names the main discussion sections — use it to anchor your extraction.
+
+Identify every major discussion section in this episode. A section is a block where the hosts focus on one topic or theme together.
+
+${ENTITY_SCHEMA}
+
+${CANONICAL_NAMES}
+
+${SECTION_OUTPUT_SCHEMA}
+
+Full episode transcript:
+${transcript}`
+
+  const raw = await callOpenAI(prompt, openai)
   try {
-    const parsed = JSON.parse(raw)
-    const primary: ExtractedTopic[] = (parsed.primary ?? []).map((t: ExtractedTopic) => ({
-      ...t,
-      role: 'primary' as const,
-    }))
-    const secondary: ExtractedTopic[] = (parsed.secondary ?? []).map((t: ExtractedTopic) => ({
-      ...t,
-      role: 'secondary' as const,
-      summary: '',
-    }))
-    return [...primary, ...secondary]
+    return (JSON.parse(raw).sections ?? []) as ExtractedSection[]
   } catch {
-    console.error('Failed to parse OpenAI response:', raw.slice(0, 200))
+    console.error('Failed to parse episode response:', raw.slice(0, 200))
     return []
   }
+}
+
+// Per-chunk extraction for large episodes — extracts sections from one chunk.
+async function extractChunk(transcript: string, title: string, chunkNum: number, totalChunks: number, openai: OpenAI): Promise<ExtractedSection[]> {
+  const prompt = `You are analyzing part ${chunkNum} of ${totalChunks} of a Hebrew podcast transcript.
+
+Episode title: "${title}"
+Use the title as context — some of these sections may be named in the title.
+
+Identify every major discussion section in this portion. Extract ALL sections you find, no limit.
+
+${ENTITY_SCHEMA}
+
+${CANONICAL_NAMES}
+
+${SECTION_OUTPUT_SCHEMA}
+
+Transcript (part ${chunkNum} of ${totalChunks}):
+${transcript}`
+
+  const raw = await callOpenAI(prompt, openai)
+  try {
+    return (JSON.parse(raw).sections ?? []) as ExtractedSection[]
+  } catch {
+    console.error(`Failed to parse chunk ${chunkNum} response:`, raw.slice(0, 200))
+    return []
+  }
+}
+
+// Merge pass — combines sections from all chunks, dedupes any that span a chunk boundary.
+async function mergeChunkSections(chunkResults: ExtractedSection[][], title: string, openai: OpenAI): Promise<ExtractedSection[]> {
+  const parts = chunkResults
+    .map((sections, i) => `--- Part ${i + 1} ---\n${JSON.stringify(sections, null, 2)}`)
+    .join('\n\n')
+
+  const prompt = `You are merging section extractions from ${chunkResults.length} parts of a Hebrew podcast.
+
+Episode title: "${title}"
+
+${parts}
+
+Tasks:
+1. Collect all sections in chronological order by block_start
+2. If two sections from adjacent parts clearly cover the same discussion (same topic, nearly same timestamp), merge them — keep the earlier block_start, combine their entities
+3. Normalize entity names across all sections to canonical forms (e.g. both "Iran" and "איראן" → name_he: "איראן", name_en: "Iran")
+
+${CANONICAL_NAMES}
+
+${SECTION_OUTPUT_SCHEMA}`
+
+  const raw = await callOpenAI(prompt, openai)
+  try {
+    return (JSON.parse(raw).sections ?? []) as ExtractedSection[]
+  } catch {
+    console.error('Failed to parse merge response:', raw.slice(0, 200))
+    return []
+  }
+}
+
+async function extractTopics(blocks: Block[], title: string, openai: OpenAI): Promise<ExtractedSection[]> {
+  const chunks = splitIntoChunks(blocks)
+
+  if (chunks.length === 1) {
+    return extractEpisode(buildTranscript(chunks[0]), title, openai)
+  }
+
+  const totalChars = blocks.reduce((n, b) => n + cleanText(b.text).length, 0)
+  console.log(`  📦 Splitting into ${chunks.length} chunks (${totalChars} chars total)...`)
+
+  const chunkResults: ExtractedSection[][] = []
+  for (let i = 0; i < chunks.length; i++) {
+    const transcript = buildTranscript(chunks[i])
+    console.log(`  🔍 Chunk ${i + 1}/${chunks.length}: ${chunks[i].length} blocks, ${transcript.length} chars`)
+    const sections = await extractChunk(transcript, title, i + 1, chunks.length, openai)
+    console.log(`     → ${sections.length} sections`)
+    chunkResults.push(sections)
+    if (i < chunks.length - 1) await sleep(15000)
+  }
+
+  console.log(`  🔀 Merging ${chunkResults.flat().length} sections...`)
+  await sleep(15000)
+  return mergeChunkSections(chunkResults, title, openai)
 }
 
 // ── database upsert ───────────────────────────────────────────────────────────
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function importEpisode(episodeFile: EpisodeFile, supabase: any, openai: OpenAI) {
+async function importEpisode(episodeFile: EpisodeFile, supabase: any, openai: OpenAI, skipExisting = false) {
   console.log(`\n📺 Importing: ${episodeFile.title}`)
 
   // 1. Upsert episode
@@ -184,83 +295,103 @@ async function importEpisode(episodeFile: EpisodeFile, supabase: any, openai: Op
   }
   console.log(`  ✓ Episode saved (id=${episode.id})`)
 
-  // 2. Extract topics via OpenAI
-  console.log(`  🤖 Extracting topics from ${episodeFile.blocks.length} blocks...`)
-  const extracted = await extractTopics(episodeFile.blocks, openai)
-  const primaryCount = extracted.filter((t) => t.role === 'primary').length
-  const secondaryCount = extracted.filter((t) => t.role === 'secondary').length
-  console.log(`  ✓ Found ${primaryCount} primary + ${secondaryCount} secondary topics`)
+  // Skip if already has sections and --skip-existing is set
+  if (skipExisting) {
+    const { count } = await supabase
+      .from('sections')
+      .select('*', { count: 'exact', head: true })
+      .eq('episode_id', episode.id)
+    if (count && count > 0) {
+      console.log(`  ⏭ Already imported (${count} sections), skipping`)
+      return
+    }
+  }
 
-  // Delete old mentions for this episode (re-import is idempotent)
-  await supabase.from('mentions').delete().eq('episode_id', episode.id)
+  // 2. Extract sections via OpenAI
+  console.log(`  🤖 Extracting sections from ${episodeFile.blocks.length} blocks...`)
+  const sections = await extractTopics(episodeFile.blocks, episodeFile.title, openai)
+  console.log(`  ✓ Found ${sections.length} sections`)
 
-  // 3. Process each topic — one mention row per topic per episode
-  for (const t of extracted) {
-    const slug = generateSlug(t.name_en, t.name_he)
-    const allAliases = Array.from(
-      new Set([t.name_he, t.name_en, ...t.aliases].filter(Boolean))
-    )
+  // Delete old sections for this episode (section_topics cascade via FK)
+  await supabase.from('sections').delete().eq('episode_id', episode.id)
 
-    // Upsert topic by slug
-    const { data: topic, error: topicError } = await supabase
-      .from('topics')
-      .upsert(
-        {
-          name: t.name_he,
-          name_he: t.name_he,
-          name_en: t.name_en,
-          slug,
-          aliases: allAliases,
-          category: t.category,
-        },
-        { onConflict: 'slug' }
-      )
+  // 3. Insert each section, upsert its entities, link section_topics
+  let totalLinks = 0
+  for (const sec of sections) {
+    const { data: section, error: secError } = await supabase
+      .from('sections')
+      .insert({
+        episode_id: episode.id,
+        title_he: sec.title_he,
+        title_en: sec.title_en,
+        summary: sec.summary || null,
+        block_start: sec.block_start,
+        block_start_seconds: parseStartToSeconds(sec.block_start),
+      })
       .select()
       .single()
 
-    if (topicError) {
-      // Slug collision with different name: look up by name
-      const { data: existing } = await supabase
-        .from('topics')
-        .select()
-        .eq('name', t.name_he)
-        .single()
-      if (!existing) {
-        console.warn(`  ⚠ Skipping topic "${t.name_he}": ${topicError.message}`)
-        continue
-      }
-      // Merge aliases on existing topic
-      const mergedAliases = Array.from(new Set([...(existing.aliases ?? []), ...allAliases]))
-      await supabase.from('topics').update({
-        name_he: t.name_he,
-        name_en: t.name_en,
-        aliases: mergedAliases,
-      }).eq('id', existing.id)
-
-      await insertMention(supabase, episode.id, existing.id, t)
+    if (secError) {
+      console.warn(`  ⚠ Section insert failed ("${sec.title_he}"): ${secError.message}`)
       continue
     }
 
-    await insertMention(supabase, episode.id, topic.id, t)
+    for (const entity of sec.entities) {
+      const slug = generateSlug(entity.name_en, entity.name_he)
+      const allAliases = Array.from(
+        new Set([entity.name_he, entity.name_en, ...entity.aliases].filter(Boolean))
+      )
+
+      let topicId: number | null = null
+
+      const { data: topic, error: topicError } = await supabase
+        .from('topics')
+        .upsert(
+          {
+            name: entity.name_he,
+            name_he: entity.name_he,
+            name_en: entity.name_en,
+            slug,
+            aliases: allAliases,
+            type: entity.type,
+          },
+          { onConflict: 'slug' }
+        )
+        .select()
+        .single()
+
+      if (topicError) {
+        // Slug collision: find by name_he
+        const { data: existing } = await supabase
+          .from('topics')
+          .select('id, aliases')
+          .eq('name_he', entity.name_he)
+          .single()
+        if (!existing) {
+          console.warn(`  ⚠ Skipping entity "${entity.name_he}": ${topicError.message}`)
+          continue
+        }
+        const mergedAliases = Array.from(new Set([...(existing.aliases ?? []), ...allAliases]))
+        await supabase.from('topics').update({ aliases: mergedAliases, type: entity.type }).eq('id', existing.id)
+        topicId = existing.id
+      } else {
+        topicId = topic.id
+      }
+
+      if (topicId) {
+        const { error: stError } = await supabase
+          .from('section_topics')
+          .upsert({ section_id: section.id, topic_id: topicId }, { onConflict: 'section_id,topic_id' })
+        if (stError) {
+          console.warn(`  ⚠ section_topics link failed: ${stError.message}`)
+        } else {
+          totalLinks++
+        }
+      }
+    }
   }
 
-  console.log(`  ✓ Done — ${extracted.length} topics processed`)
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function insertMention(supabase: any, episodeId: number, topicId: number, t: ExtractedTopic) {
-  const { error } = await supabase.from('mentions').insert({
-    episode_id: episodeId,
-    topic_id: topicId,
-    block_start: t.block_start,
-    block_start_seconds: parseStartToSeconds(t.block_start),
-    role: t.role,
-    summary: t.summary || null,
-    context_snippet: null,
-  })
-  if (error) {
-    console.warn(`  ⚠ Mention insert failed (${t.name_he}): ${error.message}`)
-  }
+  console.log(`  ✓ Done — ${sections.length} sections, ${totalLinks} entity links`)
 }
 
 // ── CLI ───────────────────────────────────────────────────────────────────────
@@ -305,17 +436,20 @@ Environment (.env.local):
   const supabase: any = createClient(supabaseUrl, serviceRoleKey)
   const openai = new OpenAI({ apiKey: openaiKey })
 
+  const skipExisting = args.includes('--skip-existing')
+  const remainingArgs = args.filter((a) => a !== '--skip-existing')
+
   let files: string[] = []
 
-  if (args[0] === '--file') {
-    const filePath = args[1]
+  if (remainingArgs[0] === '--file') {
+    const filePath = remainingArgs[1]
     if (!filePath || !fs.existsSync(filePath)) {
       console.error(`❌ File not found: ${filePath}`)
       process.exit(1)
     }
     files = [path.resolve(filePath)]
-  } else if (args[0] === '--all') {
-    const dir = args[1]
+  } else if (remainingArgs[0] === '--all') {
+    const dir = remainingArgs[1]
     if (!dir || !fs.existsSync(dir)) {
       console.error(`❌ Directory not found: ${dir}`)
       process.exit(1)
@@ -333,14 +467,17 @@ Environment (.env.local):
   console.log(`\nTable4 Atlas Importer`)
   console.log(`Importing ${files.length} file(s)...\n`)
 
-  for (const file of files) {
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]
     try {
       const raw = fs.readFileSync(file, 'utf-8')
       const data = JSON.parse(raw) as EpisodeFile
-      await importEpisode(data, supabase, openai)
+      await importEpisode(data, supabase, openai, skipExisting)
     } catch (err) {
       console.error(`  ✗ Error processing ${path.basename(file)}:`, (err as Error).message)
     }
+    // Pace calls to stay under 30k TPM — wait 15s between episodes
+    if (i < files.length - 1) await sleep(15000)
   }
 
   console.log('\n✅ Import complete!')

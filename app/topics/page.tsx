@@ -1,5 +1,6 @@
 import { getTopics } from '@/lib/db'
 import TopicChip from '@/components/TopicChip'
+import Link from 'next/link'
 
 export const dynamic = 'force-dynamic'
 
@@ -7,55 +8,61 @@ export const metadata = {
   title: 'כל הנושאים — Table4 Atlas',
 }
 
-export default async function TopicsPage() {
-  const topics = await getTopics()
+const TYPE_TABS = [
+  { key: 'all', label: 'הכל' },
+  { key: 'country', label: 'מדינות' },
+  { key: 'person', label: 'אנשים' },
+  { key: 'company', label: 'חברות' },
+  { key: 'technology', label: 'טכנולוגיה' },
+  { key: 'concept', label: 'מושגים' },
+  { key: 'organization', label: 'ארגונים' },
+  { key: 'other', label: 'אחר' },
+]
 
-  // Group alphabetically: Hebrew letters first (Hebrew Unicode ֐-׾), then Latin
-  const hebrew = topics.filter((t) => /^[א-ת]/.test(t.name))
-  const latin = topics.filter((t) => /^[a-zA-Z]/.test(t.name))
-  const other = topics.filter((t) => !/^[א-ת]/.test(t.name) && !/^[a-zA-Z]/.test(t.name))
+type Props = {
+  searchParams: Promise<{ type?: string }>
+}
+
+export default async function TopicsPage({ searchParams }: Props) {
+  const { type } = await searchParams
+  const activeType = type ?? 'all'
+
+  const topics = await getTopics()
+  const filtered = activeType === 'all' ? topics : topics.filter((t) => t.type === activeType)
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-12 space-y-12">
+    <div className="max-w-5xl mx-auto px-4 py-12 space-y-8">
       <div className="space-y-1">
         <h1 className="text-3xl font-bold text-stone-900">כל הנושאים</h1>
         <p className="text-stone-500">{topics.length} נושאים שנדונו בפודקאסט</p>
       </div>
 
-      {hebrew.length > 0 && (
-        <section className="space-y-4">
-          <h2 className="text-sm font-medium text-stone-400 uppercase tracking-wider">עברית</h2>
-          <div className="flex flex-wrap gap-2">
-            {hebrew.map((topic) => (
-              <TopicChip key={topic.id} topic={topic} />
-            ))}
-          </div>
-        </section>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {TYPE_TABS.map((tab) => {
+          const isActive = tab.key === activeType
+          return (
+            <Link
+              key={tab.key}
+              href={tab.key === 'all' ? '/topics' : `/topics?type=${tab.key}`}
+              className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-stone-800 text-white'
+                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+              }`}
+            >
+              {tab.label}
+            </Link>
+          )
+        })}
+      </div>
 
-      {latin.length > 0 && (
-        <section className="space-y-4">
-          <h2 className="text-sm font-medium text-stone-400 uppercase tracking-wider">English</h2>
-          <div className="flex flex-wrap gap-2">
-            {latin.map((topic) => (
-              <TopicChip key={topic.id} topic={topic} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {other.length > 0 && (
-        <section className="space-y-4">
-          <h2 className="text-sm font-medium text-stone-400 uppercase tracking-wider">אחר</h2>
-          <div className="flex flex-wrap gap-2">
-            {other.map((topic) => (
-              <TopicChip key={topic.id} topic={topic} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {topics.length === 0 && (
+      {filtered.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {filtered.map((topic) => (
+            <TopicChip key={topic.id} topic={topic} />
+          ))}
+        </div>
+      ) : (
         <div className="text-center py-20 text-stone-400">
           <p className="text-lg">אין נושאים עדיין</p>
           <p className="text-sm mt-2">יש להריץ את סקריפט הייבוא תחילה</p>

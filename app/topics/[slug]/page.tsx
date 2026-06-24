@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
-import { getTopicBySlug, getMentionsByTopic } from '@/lib/db'
-import EpisodeCard from '@/components/EpisodeCard'
+import { getTopicBySlug, getSectionsByTopic } from '@/lib/db'
+import SectionCard from '@/components/SectionCard'
 import Link from 'next/link'
 
 export const dynamic = 'force-dynamic'
@@ -23,9 +23,7 @@ export default async function TopicPage({ params }: Props) {
   const topic = await getTopicBySlug(decodeURIComponent(slug))
   if (!topic) notFound()
 
-  const mentions = await getMentionsByTopic(topic.id)
-  const primary = mentions.filter((m) => m.role === 'primary')
-  const secondary = mentions.filter((m) => m.role === 'secondary')
+  const sections = await getSectionsByTopic(topic.id)
 
   const displayName = topic.name_he ?? topic.name
   const englishName = topic.name_en
@@ -54,38 +52,20 @@ export default async function TopicPage({ params }: Props) {
           </p>
         )}
         <p className="text-stone-500 text-sm">
-          {mentions.length === 0
+          {sections.length === 0
             ? 'אין פרקים עדיין'
-            : `הופיע ב-${mentions.length} פרק${mentions.length === 1 ? '' : 'ים'}`}
+            : `הופיע ב-${sections.length} דיון${sections.length === 1 ? '' : 'ים'}`}
         </p>
       </div>
 
-      {mentions.length === 0 && (
+      {sections.length === 0 ? (
         <div className="text-center py-20 text-stone-400">
           <p className="text-lg">אין פרקים עדיין</p>
         </div>
-      )}
-
-      {/* Primary episodes */}
-      {primary.length > 0 && (
+      ) : (
         <section className="space-y-4">
-          <h2 className="text-sm font-semibold text-stone-500 uppercase tracking-wider">
-            פרקים מרכזיים
-          </h2>
-          {primary.map((mention) => (
-            <EpisodeCard key={mention.id} mention={mention} />
-          ))}
-        </section>
-      )}
-
-      {/* Secondary episodes */}
-      {secondary.length > 0 && (
-        <section className="space-y-4">
-          <h2 className="text-sm font-semibold text-stone-500 uppercase tracking-wider">
-            אזכורים נוספים
-          </h2>
-          {secondary.map((mention) => (
-            <EpisodeCard key={mention.id} mention={mention} />
+          {sections.map((section) => (
+            <SectionCard key={section.id} section={section} />
           ))}
         </section>
       )}
