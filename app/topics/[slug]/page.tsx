@@ -54,7 +54,7 @@ export default async function TopicPage({ params }: Props) {
         <p className="text-stone-500 text-sm">
           {sections.length === 0
             ? 'אין פרקים עדיין'
-            : `הופיע ב-${sections.length} דיון${sections.length === 1 ? '' : 'ים'}`}
+            : `הופיע ב-${sections.length} דיונים`}
         </p>
       </div>
 
