@@ -9,7 +9,7 @@ export default function EpisodeCard({ mention }: Props) {
   const { episode, block_start_seconds, role, summary } = mention
   const timestamp = secondsToTimestamp(block_start_seconds)
   const ytUrl = youtubeTimestampUrl(episode.youtube_url, block_start_seconds)
-  const episodeLabel = episode.number ? `פרק ${episode.number}` : episode.title
+  const episodeLabel = episode.number ? `פרק ${episode.number} — ${episode.title}` : episode.title
   const isPrimary = role === 'primary'
 
   return (

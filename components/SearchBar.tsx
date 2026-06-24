@@ -88,7 +88,7 @@ export default function SearchBar({ autoFocus = false }: { autoFocus?: boolean }
             autoFocus={autoFocus}
             placeholder="חפש נושא, מדינה, אדם, חברה..."
             dir="auto"
-            className="w-full rounded-2xl border-2 border-stone-200 bg-white px-6 py-4 text-lg text-stone-800 placeholder-stone-400 shadow-sm focus:border-stone-800 focus:outline-none focus:ring-0 transition-colors"
+            className="w-full rounded-2xl border-2 border-stone-200 bg-white pl-6 pr-24 py-4 text-lg text-stone-800 placeholder-stone-400 shadow-sm focus:border-stone-800 focus:outline-none focus:ring-0 transition-colors"
           />
           <button
             type="submit"
