@@ -44,18 +44,12 @@ export default function SearchBar({ autoFocus = false }: { autoFocus?: boolean }
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!query.trim()) return
-
-    // Cancel pending debounce
     if (debounceRef.current) clearTimeout(debounceRef.current)
-
-    // If we already have results, navigate immediately
     if (results.length > 0) {
       setIsOpen(false)
       router.push(`/topics/${encodeURIComponent(results[0].slug)}`)
       return
     }
-
-    // Otherwise fetch right now (user pressed Enter before debounce fired)
     setIsLoading(true)
     const fresh = await fetchResults(query)
     setIsLoading(false)
@@ -88,12 +82,16 @@ export default function SearchBar({ autoFocus = false }: { autoFocus?: boolean }
             autoFocus={autoFocus}
             placeholder="חפש נושא, מדינה, אדם, חברה..."
             dir="auto"
-            className="w-full rounded-2xl border-2 border-stone-200 bg-white pl-6 pr-24 py-4 text-lg text-stone-800 placeholder-stone-400 shadow-sm focus:border-stone-800 focus:outline-none focus:ring-0 transition-colors"
+            className="w-full rounded-2xl border-2 border-stone-200 bg-white pl-6 pr-28 py-5 text-lg text-brand-dark
+              placeholder-stone-400 shadow-sm
+              focus:border-brand-purple focus:outline-none focus:ring-4 focus:ring-brand-purple/10
+              transition-all"
           />
           <button
             type="submit"
             disabled={isLoading}
-            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-xl bg-stone-800 px-4 py-2 text-sm font-medium text-white hover:bg-stone-700 disabled:opacity-60 transition-colors"
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-xl bg-brand-purple px-5 py-2.5
+              text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
           >
             {isLoading ? '...' : 'חפש'}
           </button>
@@ -101,15 +99,16 @@ export default function SearchBar({ autoFocus = false }: { autoFocus?: boolean }
       </form>
 
       {isOpen && results.length > 0 && (
-        <div className="absolute top-full mt-2 w-full rounded-2xl border border-stone-200 bg-white shadow-lg z-50 overflow-hidden">
+        <div className="absolute top-full mt-2 w-full rounded-2xl border border-stone-200 bg-white shadow-xl z-50 overflow-hidden">
           {results.map((r) => (
             <button
               key={r.id}
               onMouseDown={() => handleSelect(r.slug)}
-              className="w-full px-6 py-3 text-right text-stone-800 hover:bg-stone-50 transition-colors flex items-center gap-2"
+              className="w-full px-5 py-3.5 text-right text-brand-dark hover:bg-stone-50
+                transition-colors flex items-center gap-3 border-r-2 border-transparent hover:border-brand-purple"
               dir="auto"
             >
-              <span className="text-stone-400 text-sm">נושא</span>
+              <span className="text-xs font-medium text-stone-400 shrink-0">נושא</span>
               <span className="font-medium">{r.name}</span>
             </button>
           ))}

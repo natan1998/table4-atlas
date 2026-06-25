@@ -9,19 +9,21 @@ type Props = {
 }
 
 const sizeClasses = {
-  sm: 'px-3 py-1 text-sm',
-  md: 'px-4 py-1.5 text-base',
-  lg: 'px-5 py-2 text-lg',
+  sm: 'px-3 py-1 text-xs',
+  md: 'px-4 py-1.5 text-sm',
+  lg: 'px-5 py-2 text-base',
 }
 
 export default function TopicChip({ topic, size = 'md' }: Props) {
   return (
     <Link
       href={`/topics/${encodeURIComponent(topic.slug)}`}
-      className={`inline-block rounded-full border border-stone-300 bg-white hover:bg-stone-900 hover:text-white hover:border-stone-900 transition-colors duration-150 font-medium text-stone-800 cursor-pointer ${sizeClasses[size]}`}
+      className={`inline-block rounded-xl border border-stone-200 bg-white font-medium text-brand-dark
+        hover:bg-brand-purple hover:text-white hover:border-brand-purple
+        transition-all duration-150 cursor-pointer ${sizeClasses[size]}`}
       dir="auto"
     >
-      {topic.name}
+      {topic.name_he ?? topic.name}
     </Link>
   )
 }

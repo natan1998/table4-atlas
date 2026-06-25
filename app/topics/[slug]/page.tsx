@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { getTopicBySlug, getSectionsByTopic } from '@/lib/db'
 import SectionCard from '@/components/SectionCard'
+import TypeBadge from '@/components/TypeBadge'
 import Link from 'next/link'
 
 export const dynamic = 'force-dynamic'
@@ -34,33 +35,41 @@ export default async function TopicPage({ params }: Props) {
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-10">
       {/* Header */}
-      <div className="space-y-2">
-        <Link href="/topics" className="text-sm text-stone-400 hover:text-stone-600 transition-colors">
+      <div className="space-y-3">
+        <Link
+          href="/topics"
+          className="inline-flex items-center gap-1 text-sm font-medium text-brand-purple hover:opacity-70 transition-opacity"
+        >
           ← כל הנושאים
         </Link>
-        <div className="flex items-end gap-3 mt-2">
-          <h1 className="text-3xl font-bold text-stone-900" dir="rtl">
+
+        <div className="space-y-2 pt-1">
+          <TypeBadge type={topic.type} />
+          <h1 className="text-3xl sm:text-4xl font-black text-brand-dark tracking-tight leading-tight" dir="rtl">
             {displayName}
           </h1>
           {englishName && (
-            <span className="text-xl text-stone-400 font-medium pb-0.5">{englishName}</span>
+            <p className="text-lg text-stone-400 font-medium">{englishName}</p>
           )}
         </div>
+
         {otherAliases.length > 0 && (
           <p className="text-sm text-stone-400" dir="rtl">
             גם: {otherAliases.join(', ')}
           </p>
         )}
-        <p className="text-stone-500 text-sm">
+
+        <p className="text-stone-400 text-sm">
           {sections.length === 0
             ? 'אין פרקים עדיין'
             : `הופיע ב-${sections.length} דיונים`}
         </p>
       </div>
 
+      {/* Section cards */}
       {sections.length === 0 ? (
-        <div className="text-center py-20 text-stone-400">
-          <p className="text-lg">אין פרקים עדיין</p>
+        <div className="text-center py-24 space-y-2">
+          <p className="text-lg font-medium text-stone-400">אין פרקים עדיין</p>
         </div>
       ) : (
         <section className="space-y-4">

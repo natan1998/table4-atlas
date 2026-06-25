@@ -438,12 +438,15 @@ async function main() {
 Table4 Atlas — Episode Importer
 
 Usage:
-  npx tsx scripts/import-episodes.ts --file <path>           Import a single episode JSON
-  npx tsx scripts/import-episodes.ts --all <directory>       Import all JSON files in directory
+  npx tsx scripts/import-episodes.ts --file <path>                    Import a single episode JSON
+  npx tsx scripts/import-episodes.ts --all <directory>                Import all JSON files in directory
+  npx tsx scripts/import-episodes.ts --all <directory> --from <N>     Import episodes N and above
+  npx tsx scripts/import-episodes.ts --all <directory> --skip-existing  Skip episodes already imported
 
 Examples:
   npx tsx scripts/import-episodes.ts --file ../claude_json/episode_060.json
   npx tsx scripts/import-episodes.ts --all ../claude_json
+  npx tsx scripts/import-episodes.ts --all ../claude_json --from 50
 
 Environment (.env.local):
   NEXT_PUBLIC_SUPABASE_URL
@@ -471,7 +474,11 @@ Environment (.env.local):
   const openai = new OpenAI({ apiKey: openaiKey })
 
   const skipExisting = args.includes('--skip-existing')
-  const remainingArgs = args.filter((a) => a !== '--skip-existing')
+  const fromIdx = args.indexOf('--from')
+  const fromEpisode = fromIdx !== -1 ? parseInt(args[fromIdx + 1], 10) : null
+  const remainingArgs = args.filter((a, i) =>
+    a !== '--skip-existing' && a !== '--from' && (fromIdx === -1 || i !== fromIdx + 1)
+  )
 
   let files: string[] = []
 
@@ -490,7 +497,14 @@ Environment (.env.local):
     }
     files = fs
       .readdirSync(dir)
-      .filter((f) => f.endsWith('.json'))
+      .filter((f) => {
+        if (!f.endsWith('.json')) return false
+        if (fromEpisode !== null) {
+          const match = f.match(/episode_(\d+)\.json/)
+          if (match && parseInt(match[1], 10) < fromEpisode) return false
+        }
+        return true
+      })
       .map((f) => path.resolve(dir, f))
       .sort()
   } else {

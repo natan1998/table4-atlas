@@ -12,17 +12,24 @@ export default function SectionCard({ section }: Props) {
   const episodeLabel = episode.number ? `פרק ${episode.number} — ${episode.title}` : episode.title
 
   return (
-    <div className="rounded-2xl border border-stone-200 bg-white p-5 space-y-3 hover:border-stone-300 transition-colors">
+    <div className="rounded-2xl border border-stone-200 bg-white p-5 space-y-3
+      hover:border-brand-purple/30 hover:shadow-sm transition-all duration-150">
+
+      {/* Episode meta + timestamp button */}
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-0.5 min-w-0">
-          <p className="text-sm text-stone-400 truncate" dir="rtl">{episodeLabel}</p>
+          <p className="text-xs font-medium text-brand-purple/70 truncate" dir="rtl">
+            {episodeLabel}
+          </p>
           <p className="text-xs text-stone-300">{formatDate(episode.date)}</p>
         </div>
         <a
           href={ytUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="shrink-0 inline-flex items-center gap-1.5 text-sm font-medium text-red-600 hover:text-red-700 transition-colors bg-red-50 hover:bg-red-100 rounded-lg px-2.5 py-1"
+          className="shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-purple
+            bg-violet-50 hover:bg-brand-purple hover:text-white
+            rounded-lg px-3 py-1.5 transition-all duration-150"
           title={`פתח ב-${timestamp}`}
         >
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
@@ -32,11 +39,13 @@ export default function SectionCard({ section }: Props) {
         </a>
       </div>
 
-      <div className="space-y-1">
-        <p className="font-semibold text-stone-800 text-base" dir="rtl">{title_he}</p>
+      {/* Section title */}
+      <div className="space-y-0.5">
+        <p className="font-bold text-brand-dark text-base leading-snug" dir="rtl">{title_he}</p>
         {title_en && <p className="text-xs text-stone-400">{title_en}</p>}
       </div>
 
+      {/* Summary */}
       {summary && (
         <p className="text-stone-600 text-sm leading-relaxed" dir="rtl">{summary}</p>
       )}
