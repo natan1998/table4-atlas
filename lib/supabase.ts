@@ -35,6 +35,7 @@ export type Topic = {
   slug: string
   aliases: string[]
   type: string | null
+  is_friend_of_pod: boolean
 }
 
 export type Section = {

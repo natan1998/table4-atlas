@@ -3,7 +3,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import SearchBar from '@/components/SearchBar'
 import TypeBadge from '@/components/TypeBadge'
-import { getSuggestedTopics, getRecentEpisodes } from '@/lib/db'
+import { getSuggestedTopics, getRecentEpisodes, getFriendsOfPod } from '@/lib/db'
 import { formatDate } from '@/lib/utils'
 
 export const dynamic = 'force-dynamic'
@@ -39,6 +39,36 @@ async function SuggestedTopics() {
         >
           כל הנושאים ←
         </Link>
+      </div>
+    </div>
+  )
+}
+
+async function FriendsOfThePod() {
+  const friends = await getFriendsOfPod()
+  if (friends.length === 0) return null
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="font-bold text-brand-dark text-xl">חברי הפוד המכובדים</h2>
+        <p className="text-sm text-stone-400 mt-0.5" dir="rtl">
+          התואר המכובד ביותר שניתן להעניק בשולחן 4
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {friends.map((friend) => (
+          <Link
+            key={friend.id}
+            href={`/topics/${encodeURIComponent(friend.slug)}`}
+            className="inline-flex items-center gap-2 rounded-xl bg-violet-50 border border-violet-100
+              px-4 py-2 text-sm font-semibold text-brand-purple
+              hover:bg-brand-purple hover:text-white hover:border-brand-purple
+              transition-all duration-150"
+            dir="auto"
+          >
+            {friend.name_he ?? friend.name}
+          </Link>
+        ))}
       </div>
     </div>
   )
@@ -113,6 +143,11 @@ export default function HomePage() {
       {/* Suggested topics */}
       <Suspense fallback={<div className="h-40" />}>
         <SuggestedTopics />
+      </Suspense>
+
+      {/* Friends of the pod */}
+      <Suspense fallback={null}>
+        <FriendsOfThePod />
       </Suspense>
 
       {/* Recent episodes */}

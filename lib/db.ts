@@ -78,6 +78,16 @@ export async function getSuggestedTopics(limit = 12): Promise<Topic[]> {
   return (data as Topic[]) ?? []
 }
 
+export async function getFriendsOfPod(): Promise<Topic[]> {
+  const { data, error } = await getSupabase()
+    .from('topics')
+    .select('*')
+    .eq('is_friend_of_pod', true)
+    .order('name_he')
+  if (error) throw error
+  return data ?? []
+}
+
 export async function getRecentEpisodes(limit = 5): Promise<Episode[]> {
   const { data, error } = await getSupabase()
     .from('episodes')
