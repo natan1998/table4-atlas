@@ -11,9 +11,27 @@ const heebo = Heebo({
   display: 'swap',
 })
 
+const SITE_URL = 'https://table4-atlas.vercel.app'
+
 export const metadata: Metadata = {
   title: 'Table4 Atlas',
   description: 'מצא כל נושא שנדון בפודקאסט שולחן 4',
+  metadataBase: new URL(SITE_URL),
+  openGraph: {
+    title: 'Table4 Atlas',
+    description: 'מצא כל נושא שנדון בפודקאסט שולחן 4',
+    url: SITE_URL,
+    siteName: 'Table4 Atlas',
+    locale: 'he_IL',
+    type: 'website',
+    images: [{ url: '/table4_logo.jpg', width: 176, height: 176, alt: 'Table4 Atlas — שולחן 4' }],
+  },
+  twitter: {
+    card: 'summary',
+    title: 'Table4 Atlas',
+    description: 'מצא כל נושא שנדון בפודקאסט שולחן 4',
+    images: ['/table4_logo.jpg'],
+  },
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

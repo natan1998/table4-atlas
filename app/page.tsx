@@ -6,7 +6,7 @@ import TypeBadge from '@/components/TypeBadge'
 import { getSuggestedTopics, getRecentEpisodes, getFriendsOfPod } from '@/lib/db'
 import { formatDate } from '@/lib/utils'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600 // 1 hour — content changes weekly
 
 async function SuggestedTopics() {
   const topics = await getSuggestedTopics(12)

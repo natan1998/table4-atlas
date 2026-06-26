@@ -4,7 +4,7 @@ import SectionCard from '@/components/SectionCard'
 import TypeBadge from '@/components/TypeBadge'
 import Link from 'next/link'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 86400 // 24 hours — topic pages are very stable
 
 type Props = {
   params: Promise<{ slug: string }>
@@ -16,7 +16,22 @@ export async function generateMetadata({ params }: Props) {
   if (!topic) return { title: 'נושא לא נמצא' }
   const displayName = topic.name_he ?? topic.name
   const englishName = topic.name_en
-  return { title: `${displayName}${englishName ? ` / ${englishName}` : ''} — Table4 Atlas` }
+  const title = `${displayName}${englishName ? ` / ${englishName}` : ''} — Table4 Atlas`
+  const description = `כל הפרקים של שולחן 4 שבהם ${displayName} הוזכר — חיפוש לפי נושא עם קישורים לרגע המדויק ביוטיוב`
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: 'article',
+    },
+    twitter: {
+      card: 'summary',
+      title,
+      description,
+    },
+  }
 }
 
 export default async function TopicPage({ params }: Props) {

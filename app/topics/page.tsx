@@ -2,10 +2,15 @@ import { getTopics } from '@/lib/db'
 import TypeBadge from '@/components/TypeBadge'
 import Link from 'next/link'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600 // 1 hour
 
 export const metadata = {
   title: 'כל הנושאים — Table4 Atlas',
+  description: 'כל הנושאים, האנשים, המדינות והחברות שנדונו בפודקאסט שולחן 4',
+  openGraph: {
+    title: 'כל הנושאים — Table4 Atlas',
+    description: 'כל הנושאים, האנשים, המדינות והחברות שנדונו בפודקאסט שולחן 4',
+  },
 }
 
 const TYPE_TABS = [
