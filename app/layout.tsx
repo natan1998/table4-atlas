@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Heebo } from 'next/font/google'
 import Image from 'next/image'
 import Link from 'next/link'
+import { Analytics } from '@vercel/analytics/next'
 import './globals.css'
 
 const heebo = Heebo({
@@ -72,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <span className="text-brand-purple font-semibold">שולחן 4</span>
           </p>
         </footer>
+        <Analytics />
       </body>
     </html>
   )
